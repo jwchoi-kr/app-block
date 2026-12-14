@@ -1,0 +1,13 @@
+plugins { id 'com.android.application' version '8.10.1' }
+
+android {
+    namespace 'kr.jwchoi.appblock'
+    compileSdk 36
+    defaultConfig {
+        applicationId 'kr.jwchoi.appblock'
+        minSdk 29
+        targetSdk 36
+        versionCode 4
+        versionName "1.3"
+    }
+}

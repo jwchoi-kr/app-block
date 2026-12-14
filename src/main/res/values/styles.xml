@@ -1,0 +1,12 @@
+<resources>
+    <color name="ink">#0C1417</color>
+    <string name="protection">일반 삭제를 막습니다. 삭제하려면 기기 관리자 앱 설정에서 먼저 해제하세요.</string>
+    <string name="detection">선택한 앱의 창이 열리면 홈 화면으로 돌아갑니다. 화면 내용은 읽거나 저장하지 않습니다.</string>
+    <style name="AppTheme" parent="android:style/Theme.Material.NoActionBar">
+        <item name="android:fontFamily">sans</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">false</item>
+        <item name="android:windowBackground">#0E1316</item>
+        <item name="android:colorAccent">#73E1CA</item>
+    </style>
+</resources>
