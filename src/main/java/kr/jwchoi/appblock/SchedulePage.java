@@ -1,6 +1,7 @@
 package kr.jwchoi.appblock;
 
-import android.content.Intent;
+import android.content.*;
+import android.app.KeyguardManager;
 import android.content.pm.PackageManager;
 import android.os.*;
 import android.view.*;
@@ -14,7 +15,28 @@ public class SchedulePage extends Preferences {
     private Rules rules;
     private Schedule plan;
     private int editing;
-    private TextView timer;
+    private TextView timer,action,notice,secondary;
+    private boolean resumed,top;
+    private final BroadcastReceiver screenOff=new BroadcastReceiver(){
+        @Override public void onReceive(Context context,Intent intent){resetCountdown();}
+    };
+    @Override protected void onResume(){
+        super.onResume();
+        resumed=true;
+        registerReceiver(screenOff,new IntentFilter(Intent.ACTION_SCREEN_OFF));
+        updateClock();
+    }
+    @Override protected void onPause(){
+        resumed=false;
+        unregisterReceiver(screenOff);
+        resetCountdown();
+        super.onPause();
+    }
+    @Override public void onTopResumedActivityChanged(boolean active){
+        super.onTopResumedActivityChanged(active);
+        top=active;
+        if(active)updateClock();else resetCountdown();
+    }
     private static final int RED=0xffffaaa2;
 
     @Override protected void onCreate(Bundle saved){
@@ -31,7 +53,7 @@ public class SchedulePage extends Preferences {
         editing=saved==null?-1:saved.getInt("index",-1);
         plan=adding.isEmpty()?rules.plan(pkg):Schedule.decode(saved==null?"":saved.getString("draft",""));
         render();
-        if(rules.remaining(pkg)>=0)waiting();
+        if(rules.requested(pkg))waiting();
     }
     @Override protected void onSaveInstanceState(Bundle out){
         super.onSaveInstanceState(out);
@@ -88,7 +110,7 @@ public class SchedulePage extends Preferences {
                 place(row,labels,0,-2,0,0,1);
                 LinearLayout range=box(false);
                 labels.addView(range);
-                range.addView(text(Schedule.time(slot.start)+"  →  "+Schedule.time(slot.end),20,TEXT,600));
+                range.addView(text(slot.allDay()?"하루 종일":Schedule.time(slot.start)+"  →  "+Schedule.time(slot.end),20,TEXT,600));
                 if(slot.end<slot.start)place(range,text("다음 날",13,MINT,500),-2,-2,10,0,0);
                 place(labels,text(slot.weekdays(),14,MUTED,500),-1,-2,0,6,0);
                 place(row,glyph(R.drawable.ic_next,MUTED,18),18,18,0,0,0);
@@ -101,7 +123,7 @@ public class SchedulePage extends Preferences {
         }
         if(!adding.isEmpty()){
             footer("앱 "+adding.size()+"개 추가",()->{rules.add(adding,plan);setResult(RESULT_OK);finish();});
-        }else if(rules.remaining(pkg)>=0){
+        }else if(rules.requested(pkg)){
             footer(rules.changing(pkg)?"변경 신청 확인":"해제 신청 확인",this::waiting);
         }else{
             TextView remove=footer("차단 해제",()->review(null));
@@ -109,7 +131,7 @@ public class SchedulePage extends Preferences {
         }
     }
     private boolean pending(){
-        if(rules.remaining(pkg)<0)return false;
+        if(!rules.requested(pkg))return false;
         waiting();
         return true;
     }
@@ -153,6 +175,7 @@ public class SchedulePage extends Preferences {
         if(next.slots.size()==plan.slots.size()){
             for(int i=0;i<next.slots.size();i++){
                 Schedule.Slot a=plan.slots.get(i),b=next.slots.get(i);
+                if(a.allDay()||b.allDay())continue;
                 if(a.days==b.days&&a.start==b.start&&a.end!=b.end)
                     return "종료 시간    "+Schedule.time(a.end)+"  →  "+Schedule.time(b.end);
                 if(a.days==b.days&&a.end==b.end&&a.start!=b.start)
@@ -168,7 +191,7 @@ public class SchedulePage extends Preferences {
         place(panel,icon(),48,48,0,26,0);
         line(panel,next==null?name:"차단 시간을 줄일까요?",21,TEXT,14);
         if(next!=null)line(panel,summary(next),16,TEXT,18);
-        line(panel,next==null?"신청 후 10분이 지나면 해제할 수 있어요.":"10분 후 직접 확정하면 적용됩니다.",15,MUTED,20);
+        line(panel,"대기 화면을 10분간 계속 열어 두세요.",15,MUTED,20);
         options(panel,button(next==null?"차단 해제 신청":"변경 신청",MINT,INK,()->{
             rules.applyChange(pkg,next);
             dialog.dismiss();
@@ -177,36 +200,81 @@ public class SchedulePage extends Preferences {
         }),"취소",()->dialog.dismiss());
     }
     private void waiting(){
-        handler.removeCallbacksAndMessages(null);
-        long left=rules.remaining(pkg);
-        if(left<0)return;
+        if(!rules.requested(pkg))return;
         boolean modify=rules.changing(pkg);
         LinearLayout panel=sheet();
+        android.app.Dialog current=dialog;
         place(panel,icon(),44,44,0,26,0);
-        line(panel,modify?(left>0?"변경 대기 중":"변경을 적용할까요?"):name,21,TEXT,14);
+        line(panel,modify?"차단 시간 변경":name,21,TEXT,14);
         if(modify)line(panel,summary(rules.proposed(pkg)),16,TEXT,16);
-        if(left>0){
-            timer=text("",46,MINT,700);
-            timer.setFontFeatureSettings("tnum");
-            place(panel,timer,-2,-2,0,10,0);
-            line(panel,modify?"확정 전까지 기존 시간이 유지됩니다.":"남은 시간 동안 계속 차단됩니다.",14,MUTED,12);
-            options(panel,button(modify?"변경 신청 취소":"해제 신청 취소",0xff2a363a,TEXT,this::cancel),"닫기",()->dialog.dismiss());
-            android.app.Dialog current=dialog;
-            current.setOnDismissListener(d->{if(dialog==current)handler.removeCallbacksAndMessages(null);});
-            updateClock();
-        }else{
-            if(!modify)line(panel,"10분이 지났어요. 차단을 해제할까요?",15,MUTED,18);
-            options(panel,button(modify?"변경 확정":"차단 해제",0xff432b2c,RED,()->{
-                rules.confirm(pkg);dialog.dismiss();finish();
-            }),modify?"기존 시간 유지":"계속 차단하기",this::cancel);
-        }
+        timer=text("10:00",46,MINT,700);
+        timer.setFontFeatureSettings("tnum");
+        place(panel,timer,-2,-2,0,10,0);
+        notice=text("",14,MUTED,500);
+        notice.setGravity(Gravity.CENTER);
+        place(panel,notice,-1,-2,0,12,0);
+        action=button("",0xff2a363a,TEXT,()->{
+            if(rules.confirm(pkg,canCount())){
+                dialog.dismiss();
+                finish();
+            }else updateClock();
+        });
+        place(panel,action,-1,-2,0,32,0);
+        secondary=button("신청 취소",0,MUTED,this::cancel);
+        secondary.setTextSize(15);
+        place(panel,secondary,-1,-2,0,2,0);
+        // The sheet has its own window. Activity focus is false while it is open.
+        View decor=current.getWindow().getDecorView();
+        decor.getViewTreeObserver().addOnWindowFocusChangeListener(focused->{
+            if(dialog!=current)return;
+            if(focused)updateClock();else resetCountdown();
+        });
+        current.setOnDismissListener(d->{
+            if(dialog!=current)return;
+            handler.removeCallbacksAndMessages(null);
+            rules.interruptWait();
+            timer=null;
+        });
+        resetCountdown();
+        updateClock();
+    }
+    private boolean canCount(){
+        return resumed && top && dialog!=null && dialog.isShowing()
+            && dialog.getWindow().getDecorView().hasWindowFocus()
+            && getSystemService(PowerManager.class).isInteractive()
+            && !getSystemService(KeyguardManager.class).isKeyguardLocked();
+    }
+    private void resetCountdown(){
+        handler.removeCallbacksAndMessages(null);
+        if(timer==null)return;
+        rules.interruptWait();
+        timer.setKeepScreenOn(false);
+        timer.setText("10:00");
+        notice.setText("화면을 끄거나 이 창을 벗어나면\n10분을 처음부터 다시 기다려야 해요.");
+        action.setEnabled(false);
+        action.setText("대기 중");
+        action.setTextColor(MUTED);
+        action.setBackground(round(0xff2a363a,19));
     }
     private void updateClock(){
-        long ms=rules.remaining(pkg);
-        if(ms<=0){waiting();return;}
+        handler.removeCallbacksAndMessages(null);
+        if(timer==null||!resumed||!top||!dialog.isShowing())return;
+        if(!canCount()){
+            resetCountdown();
+            handler.postDelayed(this::updateClock,500);
+            return;
+        }
+        long ms=rules.remaining(true);
+        timer.setKeepScreenOn(ms>0);
         long s=(ms+999)/1000;
         timer.setText(String.format(Locale.ROOT,"%02d:%02d",s/60,s%60));
-        handler.postDelayed(this::updateClock,(ms-1)%1000+1);
+        if(ms==0){
+            notice.setText("10분이 지났어요. 지금 확정할 수 있어요.");
+            action.setText(rules.changing(pkg)?"변경 확정":"차단 해제");
+            action.setBackground(round(0xff432b2c,19));
+            action.setTextColor(RED);
+            action.setEnabled(true);
+        }else handler.postDelayed(this::updateClock,(ms-1)%1000+1);
     }
     private void cancel(){
         rules.cancel(pkg);

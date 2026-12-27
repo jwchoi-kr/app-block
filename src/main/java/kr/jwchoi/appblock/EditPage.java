@@ -10,6 +10,7 @@ public class EditPage extends Preferences {
     private int days,start,end;
     private final TextView[] weekdays=new TextView[7];
     private TextView from,to,overnight;
+    private Switch allDay;
 
     @Override protected void onCreate(Bundle saved){
         super.onCreate(saved);
@@ -17,6 +18,8 @@ public class EditPage extends Preferences {
         days=data.getInt("days",127);
         start=data.getInt("start",600);
         end=data.getInt("end",1080);
+        boolean fullDay=data.getBoolean("allDay",end==Schedule.DAY);
+        if(end==Schedule.DAY){start=600;end=1080;}
         startPage();
         bar(body,"시간대 편집");
         place(body,text("반복 요일",15,MUTED,600),-1,-2,4,40,0);
@@ -35,9 +38,22 @@ public class EditPage extends Preferences {
         LinearLayout card=box(true);
         card.setBackground(round(PANEL,20));
         place(body,card,-1,-2,0,17,0);
-        from=timeRow(card,true);
-        divider(card,18);
-        to=timeRow(card,false);
+        allDay=new Switch(this);
+        allDay.setText("하루 종일");
+        allDay.setTextColor(TEXT);
+        allDay.setTextSize(17);
+        allDay.setTypeface(android.graphics.Typeface.create("sans-serif-medium",android.graphics.Typeface.NORMAL));
+        allDay.setPadding(dp(18),0,dp(18),0);
+        allDay.setChecked(fullDay);
+        place(card,allDay,-1,68,0,0,0);
+        LinearLayout times=box(true);
+        place(card,times,-1,-2,0,0,0);
+        divider(times,18);
+        from=timeRow(times,true);
+        divider(times,18);
+        to=timeRow(times,false);
+        times.setVisibility(fullDay?View.GONE:View.VISIBLE);
+        allDay.setOnCheckedChangeListener((v,on)->times.setVisibility(on?View.GONE:View.VISIBLE));
         if(getIntent().getBooleanExtra("existing",false)){
             TextView remove=button("시간대 삭제",0,0xffffaaa2,()->{
                 setResult(RESULT_OK,new Intent().putExtra("delete",true));
@@ -47,11 +63,16 @@ public class EditPage extends Preferences {
             place(body,remove,-1,-2,0,22,0);
         }
         footer("저장",()->{
-            if(days==0||start==end){
+            if(days==0||(!allDay.isChecked()&&start==end)){
                 Toast.makeText(this,days==0?"요일을 선택하세요":"시작과 종료 시간을 다르게 설정하세요",Toast.LENGTH_SHORT).show();
                 return;
             }
-            setResult(RESULT_OK,new Intent().putExtras(values()));
+            Bundle result=values();
+            if(allDay.isChecked()){
+                result.putInt("start",0);
+                result.putInt("end",Schedule.DAY);
+            }
+            setResult(RESULT_OK,new Intent().putExtras(result));
             finish();
         });
         refresh();
@@ -64,6 +85,7 @@ public class EditPage extends Preferences {
     @Override protected void onSaveInstanceState(Bundle out){
         super.onSaveInstanceState(out);
         out.putAll(values());
+        out.putBoolean("allDay",allDay.isChecked());
     }
     private TextView timeRow(LinearLayout card,boolean first){
         LinearLayout row=box(false);

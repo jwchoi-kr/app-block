@@ -10,17 +10,18 @@ final class Schedule {
     static final class Slot {
         final int days, start, end;
         Slot(int days,int start,int end){
-            if(days<1 || days>127 || start<0 || end<0 || start>=DAY || end>=DAY || start==end)
+            if(days<1 || days>127 || start<0 || end<0 || start>=DAY || end>DAY || (end==DAY && start!=0) || start==end)
                 throw new IllegalArgumentException("Invalid interval");
             this.days=days;this.start=start;this.end=end;
         }
+        boolean allDay(){return start==0 && end==DAY;}
         String weekdays(){
             if(days==127)return "매일";
             StringJoiner labels=new StringJoiner(" ");
             for(int i=0;i<7;i++)if((days & (1<<i))!=0)labels.add(DAYS.substring(i,i+1));
             return labels.toString();
         }
-        String range(){return time(start)+"  →  "+(end<start?"다음 날 ":"")+time(end);}
+        String range(){return allDay()?"하루 종일":time(start)+"  →  "+(end<start?"다음 날 ":"")+time(end);}
     }
     final List<Slot> slots;
     private final BitSet minutes=new BitSet(WEEK);

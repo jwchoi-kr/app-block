@@ -10,7 +10,6 @@ import java.util.*;
 
 public class MainActivity extends Preferences {
     private final Handler timer=new Handler(Looper.getMainLooper());
-    private final Map<String,TextView> countdowns=new HashMap<>();
     private Rules rules;
     private java.time.LocalDateTime rendered;
     private boolean offerProtection;
@@ -36,25 +35,13 @@ public class MainActivity extends Preferences {
         timer.removeCallbacksAndMessages(null);
         super.onPause();
     }
-    private String duration(long ms){
-        long seconds=(ms+999)/1000;
-        return String.format(Locale.US,"%02d:%02d",seconds/60,seconds%60);
-    }
     private void tick(){
         if(enabled()!=lastEnabled || !minute().equals(rendered))render();
         if(offerProtection && lastEnabled){
             offerProtection=false;
             if(!protectedApp() && (dialog==null||!dialog.isShowing())) permission(true);
         }
-        for(Map.Entry<String,TextView> e:countdowns.entrySet()){
-            long left=rules.remaining(e.getKey());
-            e.getValue().setText(waitLabel(e.getKey(),left));
-        }
         timer.postDelayed(this::tick,1000);
-    }
-    private String waitLabel(String pkg,long left){
-        String action=rules.changing(pkg)?"변경":"해제";
-        return left==0?action+" 가능":action+"까지 "+duration(left);
     }
     private java.time.LocalDateTime minute(){
         return java.time.LocalDateTime.now().withSecond(0).withNano(0);
@@ -86,7 +73,6 @@ public class MainActivity extends Preferences {
         boolean admin=protectedApp();
         int scrollY=body==null?0:((View)body.getParent()).getScrollY();
         startPage();
-        countdowns.clear();
         List<Target> apps=new ArrayList<>();
         for(String pkg:rules.all())apps.add(new Target(pkg));
         apps.sort((a,b)->a.name.compareToIgnoreCase(b.name));
@@ -142,11 +128,8 @@ public class MainActivity extends Preferences {
             name.setSingleLine();
             name.setEllipsize(android.text.TextUtils.TruncateAt.END);
             labels.addView(name);
-            long left=rules.remaining(app.pkg);
-            if(left>=0){
-                TextView time=text(waitLabel(app.pkg,left),13,MINT,500);
-                countdowns.put(app.pkg,time);
-                labels.addView(time);
+            if(rules.requested(app.pkg)){
+                labels.addView(text(rules.changing(app.pkg)?"변경 대기 중":"해제 대기 중",13,MINT,500));
             } else if(app.icon==null)labels.addView(text("재설치 시 자동 차단",13,MUTED,500));
             else if(!app.plan.always()){
                 boolean on=lastEnabled && app.plan.active(rendered);
